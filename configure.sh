@@ -102,10 +102,7 @@ done
 
 # Install specified packages and prune metadata cache.
 if (( ${#PACKAGES[@]} > 0 )); then
-  rpm-ostree install "${PACKAGES[@]}"
-
-  # Safely wipe cache contents without triggering directory-level busy locks
-  rm -rf /var/cache/rpm-ostree/* 2>/dev/null || true
+  dnf -y install "${PACKAGES[@]}"
 fi
 
 # Configure SELinux global booleans
