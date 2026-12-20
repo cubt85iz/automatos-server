@@ -11,17 +11,18 @@ FROM ${AKMODS_NVIDIA} AS akmods-nvidia
 FROM ${AKMODS_ZFS} AS akmods-zfs
 
 
-FROM docker.io/library/ubuntu:latest AS prebuild
+FROM docker.io/library/ubuntu:latest AS ctx
 ARG ROOT=${ROOT:-automatos-server}
 COPY ./$ROOT/configure.sh /
 RUN apt-get update \
     && apt-get -y install curl \
-    && curl --fail --retry 15 --retry-all-errors -sSL https://raw.githubusercontent.com/ublue-os/ucore/1c2180a2e30caed4d07f8dc1948eed4ff7448dc3/ucore/cleanup.sh -o /cleanup.sh \
-    && curl --fail --retry 15 --retry-all-errors -sSL https://raw.githubusercontent.com/ublue-os/ucore/1c2180a2e30caed4d07f8dc1948eed4ff7448dc3/ucore/install-ucore-minimal.sh -o /install-ucore-minimal.sh \
-    && curl --fail --retry 15 --retry-all-errors -sSL https://raw.githubusercontent.com/ublue-os/ucore/1c2180a2e30caed4d07f8dc1948eed4ff7448dc3/ucore/install-ucore-minimal-nvidia.sh -o /install-nvidia.sh \
+    && curl --fail --retry 15 --retry-all-errors -sSL https://raw.githubusercontent.com/ublue-os/ucore/refs/heads/main/ucore/cleanup.sh -o /cleanup.sh \
+    && curl --fail --retry 15 --retry-all-errors -sSL https://raw.githubusercontent.com/ublue-os/ucore/refs/heads/main/ucore/install-ucore-minimal.sh -o /install-ucore-minimal.sh \
+    && curl --fail --retry 15 --retry-all-errors -sSL https://raw.githubusercontent.com/ublue-os/ucore/refs/heads/main/ucore/install-ucore-minimal-nvidia.sh -o /install-nvidia.sh \
+    && curl --fail --retry 15 --retry-all-errors -sSL https://raw.githubusercontent.com/ublue-os/ucore/refs/heads/main/ucore/fix-coreos-selinux-policy.sh -o /fix-coreos-selinux-policy.sh \
     && sed -n '1,/^##\s*ALWAYS:\s*install regular packages/p' /install-ucore-minimal.sh > /install.sh \
     && rm /install-ucore-minimal.sh \
-    && chmod +x /install.sh /install-nvidia.sh /cleanup.sh
+    && chmod +x /install.sh /install-nvidia.sh /cleanup.sh /fix-coreos-selinux-policy.sh /configure.sh
 
 
 FROM ${REGISTRY}:${COREOS_VERSION}
@@ -46,13 +47,14 @@ RUN --mount=type=cache,dst=/var/cache/libdnf5 \
     --mount=type=bind,from=akmods-nvidia,src=/rpms,dst=/tmp/rpms/akmods-nvidia \
     --mount=type=bind,from=akmods-zfs,src=/rpms,dst=/tmp/rpms/akmods-zfs \
     --mount=type=bind,from=akmods-zfs,src=/kernel-rpms,dst=/tmp/rpms/kernel \
-    --mount=type=bind,from=prebuild,src=/,dst=/prebuild \
+    --mount=type=bind,from=ctx,src=/,dst=/ctx \
     --mount=type=bind,src=.config/,dst=/.config,Z \
-    /prebuild/install.sh \
+    /ctx/install.sh \
     && if [ "$INSTALL_NVIDIA" = "true" ]; then \
-        /prebuild/install-nvidia.sh; \
+        /ctx/install-nvidia.sh; \
+        systemctl preset nvidia-cdi-refresh.service nvidia-cdi-refresh.path nvidia-persistenced.service; \
     fi \
-    && /prebuild/configure.sh \
-    && /prebuild/cleanup.sh
+    && /ctx/configure.sh \
+    && /ctx/cleanup.sh
 
 RUN ["bootc", "container", "lint"]
